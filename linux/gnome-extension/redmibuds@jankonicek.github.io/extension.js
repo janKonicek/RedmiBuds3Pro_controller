@@ -38,7 +38,8 @@ function batteryText(st, short) {
         ['case', '▣', t('Pouzdro', 'Case')],
     ]) {
         const level = st[`battery-${key}`];
-        if (level === undefined || level < 0)
+        // The tile subtitle is narrow: earbuds only, the case is in the menu.
+        if (level === undefined || level < 0 || (short && key === 'case'))
             continue;
         const charging = st[`charging-${key}`] ? ' ⚡' : '';
         parts.push(`${short ? s : l} ${level} %${charging}`);
@@ -141,7 +142,7 @@ class BudsToggle extends QuickMenuToggle {
         case 'retrying-busy':
         case 'failed-busy': note = t('Obsazeno – aplikace v telefonu?', 'Busy – phone app open?'); break;
         case 'failed': note = t('Nepovedlo se nastavit', 'Could not apply'); break;
-        case 'rejected-anc': note = t('ANC potřebuje obě sluchátka v uších', 'ANC needs both earbuds in'); break;
+        case 'rejected-anc': note = t('Funguje jen s oběma sluchátky v uších', 'Needs both earbuds in'); break;
         case 'rejected': note = t('Sluchátka změnu odmítla', 'Rejected by the earbuds'); break;
         }
         if (!note && link === 'busy')

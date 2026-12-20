@@ -13,9 +13,13 @@ DATA=${XDG_DATA_HOME:-$HOME/.local/share}
 SERVICE_FILE=$DATA/dbus-1/services/$BUS_NAME.service
 EXT_DIR=$DATA/gnome-shell/extensions/$UUID
 
+# Stops a running helper (without D-Bus starting one just to quit it).
 stop_helper() {
-    gdbus call --session -d "$BUS_NAME" -o /io/github/janKonicek/RedmiBuds \
-        -m "$BUS_NAME.Quit" >/dev/null 2>&1 || true
+    if gdbus call --session -d org.freedesktop.DBus -o /org/freedesktop/DBus \
+        -m org.freedesktop.DBus.NameHasOwner "$BUS_NAME" 2>/dev/null | grep -q true; then
+        gdbus call --session -d "$BUS_NAME" -o /io/github/janKonicek/RedmiBuds \
+            -m "$BUS_NAME.Quit" >/dev/null 2>&1 || true
+    fi
 }
 
 if [ "${1:-}" = "--remove" ]; then
