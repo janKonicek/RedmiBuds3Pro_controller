@@ -3,7 +3,8 @@
 //! plus a few connection diagnostics.
 
 use windows::Devices::Bluetooth::Rfcomm::{RfcommDeviceService, RfcommServiceId};
-use windows::Devices::Bluetooth::{BluetoothCacheMode, BluetoothDevice, BluetoothError};
+use windows::Devices::Bluetooth::{BluetoothCacheMode, BluetoothConnectionStatus, BluetoothDevice, BluetoothError};
+use windows::Foundation::TypedEventHandler;
 use windows::Devices::Enumeration::DeviceInformation;
 use windows::Networking::Sockets::{SocketProtectionLevel, StreamSocket};
 use windows::Storage::Streams::{DataReader, DataWriter, InputStreamOptions};
@@ -44,10 +45,29 @@ pub struct ServiceInfo {
     pub channel: Option<u8>,
 }
 
-/// Extracts the RFCOMM channel from SDP attribute 0x0004 (ProtocolDescriptorList):
-/// look for UUID16 0x0003 (RFCOMM, `19 00 03`) followed by a UINT8 (`08 nn`).
-pub fn parse_rfcomm_channel(attr: &[u8]) -> Option<u8> {
-    attr.windows(5).find(|w| w[..4] == [0x19, 0x00, 0x03, 0x08]).map(|w| w[4])
+pub use crate::parse_rfcomm_channel;
+
+/// The earbuds as a WinRT device, for connection state and changes.
+pub struct Device(BluetoothDevice);
+
+impl Device {
+    pub fn find(name_part: &str) -> std::result::Result<Self, ConnectError> {
+        find_device(name_part).map(|(_, d)| Self(d))
+    }
+
+    pub fn is_connected(&self) -> bool {
+        self.0.ConnectionStatus().map(|s| s == BluetoothConnectionStatus::Connected).unwrap_or(false)
+    }
+
+    /// Calls `f(connected)` on every connection status change.
+    pub fn watch(&self, f: impl Fn(bool) + Send + 'static) {
+        let _ = self.0.ConnectionStatusChanged(&TypedEventHandler::new(move |d: &Option<BluetoothDevice>, _| {
+            if let Some(d) = d {
+                f(d.ConnectionStatus().map(|s| s == BluetoothConnectionStatus::Connected).unwrap_or(false));
+            }
+            Ok(())
+        }));
+    }
 }
 
 fn sdp_channel(svc: &RfcommDeviceService) -> Option<u8> {
@@ -104,6 +124,20 @@ pub enum ConnectError {
     ServiceLookup(BluetoothError),
     ServiceNotFound,
     Win(windows::core::Error),
+}
+
+/// `WSAEHOSTDOWN` as an HRESULT: the earbuds refused the control channel.
+const WSAEHOSTDOWN_HR: u32 = 0x8007_2750;
+
+impl ConnectError {
+    pub fn is_not_paired(&self) -> bool {
+        matches!(self, Self::NotPaired(_))
+    }
+
+    /// With the earbuds connected, this error means another client (the phone app) holds the channel.
+    pub fn may_be_busy(&self) -> bool {
+        matches!(self, Self::Win(e) if e.code().0 as u32 == WSAEHOSTDOWN_HR)
+    }
 }
 
 impl From<windows::core::Error> for ConnectError {
@@ -212,18 +246,5 @@ pub struct Closer(StreamSocket);
 impl Closer {
     pub fn close(&self) {
         let _ = self.0.Close();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rfcomm_channel_from_protocol_descriptor_list() {
-        // DES { DES { UUID16 L2CAP }, DES { UUID16 RFCOMM, UINT8 5 } }
-        let attr = [0x35, 0x0C, 0x35, 0x03, 0x19, 0x01, 0x00, 0x35, 0x05, 0x19, 0x00, 0x03, 0x08, 0x05];
-        assert_eq!(parse_rfcomm_channel(&attr), Some(5));
-        assert_eq!(parse_rfcomm_channel(&[0x35, 0x03, 0x19, 0x01, 0x00]), None);
     }
 }

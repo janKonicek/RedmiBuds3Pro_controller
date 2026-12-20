@@ -1,0 +1,7 @@
+{
+  "uuid": "redmibuds@jankonicek.github.io",
+  "name": "Redmi Buds",
+  "description": "Redmi Buds 3 Pro in Quick Settings: battery of both earbuds and the case, noise control and wear detection. Needs the redmibudsd helper from the project repository.",
+  "url": "https://github.com/janKonicek/RedmiBuds3Pro_controller",
+  "shell-version": ["46", "47", "48", "49", "50"]
+}

@@ -22,6 +22,10 @@ name = "apply_check"
 path = "src/bin/apply_check.rs"
 
 [[bin]]
+name = "redmibudsd"
+path = "src/bin/redmibudsd.rs"
+
+[[bin]]
 name = "redmibuds-tray"
 path = "src/bin/tray/main.rs"
 
@@ -31,6 +35,11 @@ path = "src/bin/tray/main.rs"
 render-docs = ["windows/Win32_Graphics_Imaging", "windows/Win32_System_Com", "windows/Win32_System_Com_StructuredStorage"]
 
 [dependencies]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# BlueZ and the session bus via libdbus (apt: libdbus-1-dev pkg-config).
+dbus = "0.9"
+libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 # Pinned to 0.58: it links via prebuilt import libs (windows-targets 0.52).

@@ -11,17 +11,14 @@
 
 use crate::frame::Message;
 use crate::protocol::{AncMode, Event, Session, TapType, config};
-use crate::windows_bt::{ConnectError, Connection, find_device};
+use crate::bt::{ConnectError, Connection, Device};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
-use windows::Devices::Bluetooth::{BluetoothConnectionStatus, BluetoothDevice};
-use windows::Foundation::TypedEventHandler;
 
 const BACKOFF_MIN: Duration = Duration::from_secs(5);
 const BACKOFF_MAX: Duration = Duration::from_secs(60);
-const WSAEHOSTDOWN_HR: u32 = 0x8007_2750;
-/// Pause after Windows reports a fresh Bluetooth connection before we connect.
+/// Pause after the OS reports a fresh Bluetooth connection before we connect.
 const SETTLE: Duration = Duration::from_millis(1500);
 
 #[derive(Debug, Clone, Copy)]
@@ -54,7 +51,7 @@ pub enum Link {
     Connected,
     /// On-demand mode: session closed normally; values are the last read.
     Idle,
-    /// Earbuds are connected to Windows but refuse the control channel
+    /// Earbuds are connected to this computer but refuse the control channel
     /// (typically held by a phone).
     Busy,
     /// Earbuds not connected to this PC.
@@ -163,42 +160,36 @@ struct Ctx<F: FnMut(Update)> {
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
     on: F,
-    device: Option<BluetoothDevice>,
+    device: Option<Device>,
     session_id: u32,
 }
 
 impl<F: FnMut(Update)> Ctx<F> {
-    /// Gets the BluetoothDevice once and subscribes to its connection changes.
+    /// Finds the device once and subscribes to its connection changes.
     fn ensure_device(&mut self) {
         if self.device.is_some() {
             return;
         }
-        if let Ok((_, dev)) = find_device(&self.name) {
+        if let Ok(dev) = Device::find(&self.name) {
             let tx = self.tx.clone();
-            let _ = dev.ConnectionStatusChanged(&TypedEventHandler::new(move |d: &Option<BluetoothDevice>, _| {
-                if let Some(d) = d {
-                    let up = d.ConnectionStatus().map(|s| s == BluetoothConnectionStatus::Connected).unwrap_or(false);
-                    let _ = tx.send(Msg::BtConnected(up));
-                }
-                Ok(())
-            }));
+            dev.watch(move |up| {
+                let _ = tx.send(Msg::BtConnected(up));
+            });
             self.device = Some(dev);
         }
     }
 
     fn bt_connected(&self) -> bool {
-        self.device
-            .as_ref()
-            .and_then(|d| d.ConnectionStatus().ok())
-            .map(|s| s == BluetoothConnectionStatus::Connected)
-            .unwrap_or(false)
+        self.device.as_ref().is_some_and(|d| d.is_connected())
     }
 
     fn classify(&self, e: &ConnectError) -> Link {
-        match e {
-            ConnectError::NotPaired(_) => Link::NotPaired,
-            ConnectError::Win(e) if e.code().0 as u32 == WSAEHOSTDOWN_HR && self.bt_connected() => Link::Busy,
-            _ => Link::Disconnected,
+        if e.is_not_paired() {
+            Link::NotPaired
+        } else if e.may_be_busy() && self.bt_connected() {
+            Link::Busy
+        } else {
+            Link::Disconnected
         }
     }
 
